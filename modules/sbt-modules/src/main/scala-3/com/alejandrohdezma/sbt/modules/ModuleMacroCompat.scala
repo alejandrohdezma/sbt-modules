@@ -22,6 +22,8 @@ import scala.quoted._
 import sbt._
 
 import com.alejandrohdezma.sbt.modules.ModulesPlugin.autoImport.packageIsModule
+import sbtcrossproject.CrossProject
+import sbtcrossproject.Platform
 
 trait ModuleMacroCompat {
 
@@ -33,24 +35,41 @@ trait ModuleMacroCompat {
     */
   inline def module: Project = ${ Macros.projectMacroImpl }
 
+  /** Creates a new cross-project for the given platforms with `modules` as base directory.
+    *
+    * This is a macro that expects to be assigned directly to a `val`.
+    *
+    * The name of the val is used as the ID of the JVM project and the name of its base directory inside `modules`. See
+    * [[CrossModule.apply]] for the layout.
+    */
+  inline def crossModule(inline platforms: Platform*): CrossProject = ${ Macros.crossProjectMacroImpl('platforms) }
+
 }
 
 /** Copied as-is from [[https://github.com/sbt/sbt SBT]]'s `sbt.std.KeyMacro`. */
 private[modules] object Macros {
 
   def projectMacroImpl(using Quotes): Expr[Project] = {
-    val name = definingValName
+    val name = definingValName("module must be directly assigned to a val, such as `val x = module`.")
 
     '{ Project($name, file("modules") / $name).settings(packageIsModule := true) }
   }
 
-  private def definingValName(using Quotes): Expr[String] = {
+  def crossProjectMacroImpl(platforms: Expr[Seq[Platform]])(using Quotes): Expr[CrossProject] = {
+    val name = definingValName(
+      "crossModule must be directly assigned to a val, such as `val x = crossModule(JVMPlatform)`."
+    )
+
+    '{ CrossModule($name, $platforms) }
+  }
+
+  private def definingValName(error: String)(using Quotes): Expr[String] = {
     import quotes.reflect._
 
     val term = enclosingTerm
 
     if (term.isValDef) Expr(term.name)
-    else report.errorAndAbort("module must be directly assigned to a val, such as `val x = module`.")
+    else report.errorAndAbort(error)
   }
 
   private def enclosingTerm(using Quotes) = {
