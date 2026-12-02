@@ -32,7 +32,7 @@ lazy val docs = project
 Add the following line to your `plugins.sbt` file:
 
 ```sbt
-addSbtPlugin("com.alejandrohdezma" % "sbt-modules" % "0.6.0")
+addSbtPlugin("com.alejandrohdezma" % "sbt-modules" % "0.7.0")
 ```
 
 The same coordinate is published for both **sbt 1.x** (Scala 2.12) and **sbt 2.x** (Scala 3).
@@ -60,6 +60,51 @@ Would expect the following directory structure:
 |       +-- src
 +-- build.sbt
 +-- project
+```
+
+### Cross-building modules for other platforms with `crossModule`
+
+Use `crossModule` instead of `module` to build a module for several platforms (JVM, Scala Native, Scala.js) with [sbt-crossproject](https://github.com/portable-scala/sbt-crossproject). Add the plugin for each non-JVM platform to your `plugins.sbt`, for example:
+
+```sbt
+addSbtPlugin("org.portable-scala" % "sbt-scala-native-crossproject" % "1.4.0")
+```
+
+Then create the module with the platforms it targets:
+
+```sbt
+lazy val `my-library-core` = crossModule(JVMPlatform, NativePlatform)
+  .settings(libraryDependencies += "org.typelevel" %%% "cats-core" % "2.13.0")
+
+lazy val `my-library-http4s` = crossModule(JVMPlatform, NativePlatform)
+  .dependsOn(`my-library-core`)
+
+lazy val `my-library-circe` = module.dependsOn(`my-library-core`.jvm)
+```
+
+`crossModule` uses the `Pure` layout, so the sources stay where `module` expects them. Code that only compiles on one platform goes in a `scala-<platform>` directory:
+
+```
+.
++-- modules
+|   +-- my-library-core
+|       +-- src
+|           +-- main
+|               +-- scala          # shared by every platform
+|               +-- scala-jvm      # JVM only
+|               +-- scala-native   # Scala Native only
+```
+
+The JVM project keeps the name of the variable as its ID (`my-library-core`). The other platforms get a suffix (`my-library-coreNative`). Every platform project has `packageIsModule := true`, so all of them are published. In [`moduleMetadata`](#modulemetadata-task-key), they appear as one module.
+
+`crossModule` always uses the `Pure` layout and keeps the plain ID for the JVM project. To pick another `crossType` or `withoutSuffixFor`, use sbt-crossproject's `crossProject` directly, place it inside `modules` and set `packageIsModule := true`. It then gets the same `scala-<platform>` directories and publishing behavior as `crossModule`:
+
+```sbt
+lazy val `my-library-core` = crossProject(JVMPlatform, NativePlatform)
+  .crossType(CrossType.Full)
+  .withoutSuffixFor(NativePlatform)
+  .in(file("modules/my-library-core"))
+  .settings(packageIsModule := true)
 ```
 
 ### Retrieveing all modules created with `module`
