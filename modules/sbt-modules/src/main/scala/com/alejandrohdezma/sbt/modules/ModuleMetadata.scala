@@ -62,6 +62,9 @@ object ModuleMetadata {
     * compile-time `dependsOn` graph) to resolve internal dependencies between modules. Transitive dependencies and
     * transitive dependents are computed as closures over the dependency graph.
     *
+    * Projects that share a `name` (the platform projects of a [[ModulesPlugin.autoImport.crossModule crossModule]]) are
+    * reported as a single module, with their dependencies merged.
+    *
     * @return
     *   map from module name to [[ModuleMetadata]]
     */
@@ -75,10 +78,9 @@ object ModuleMetadata {
     val namesByProject = moduleRefs.map(ref => ref.project -> extracted.get(ref / Keys.name)).toMap
 
     // First pass: build modules with empty dependents
-    val initial = moduleRefs.map { ref =>
-      val name         = namesByProject(ref.project)
-      val version      = extracted.get(ref / Keys.version)
-      val dependencies = buildDeps.classpath.getOrElse(ref, Nil)
+    val initial = moduleRefs.groupBy(ref => namesByProject(ref.project)).map { case (name, refs) =>
+      val version      = extracted.get(refs.head / Keys.version)
+      val dependencies = refs.flatMap(buildDeps.classpath.getOrElse(_, Nil))
       val internal     = dependencies.collect {
         case dep if namesByProject.contains(dep.project.project) =>
           ModuleDependency(namesByProject(dep.project.project), dep.configuration.getOrElse("compile"))
@@ -86,7 +88,7 @@ object ModuleMetadata {
 
       name -> ModuleMetadata(version = version, dependencies = internal, transitiveDependencies = Set.empty,
         dependents = Set.empty, transitiveDependents = Set.empty)
-    }.toMap
+    }
 
     // Second pass: populate direct dependents from the reverse of dependencies (carrying each edge's configuration)
     val dependentsByModule = initial.foldLeft(Map.empty[String, Set[ModuleDependency]]) { case (acc, (name, info)) =>

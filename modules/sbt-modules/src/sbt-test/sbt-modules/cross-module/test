@@ -1,0 +1,3 @@
+# this test ensures `crossModule` creates one project per platform with platform-specific sources
+> check
+> compile

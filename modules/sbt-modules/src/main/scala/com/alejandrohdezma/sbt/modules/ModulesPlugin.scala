@@ -21,6 +21,9 @@ import scala.language.implicitConversions
 import sbt.Keys._
 import sbt._
 
+import sbtcrossproject.CrossPlugin.autoImport.crossProjectBaseDirectory
+import sbtcrossproject.CrossPlugin.autoImport.crossProjectPlatform
+
 @SuppressWarnings(Array("scalafix:DisableSyntax.implicitConversion"))
 object ModulesPlugin extends AutoPlugin {
 
@@ -98,10 +101,35 @@ object ModulesPlugin extends AutoPlugin {
   override def projectSettings = Seq(
     packageIsModule                       := false,
     publish / skip                        := !packageIsModule.value,
-    Compile / unmanagedSourceDirectories ++=
-      scalaVersion.value.on(2, 13)(sourceDirectory.value / "main" / "scala-2.13+"),
-    Compile / unmanagedSourceDirectories ++=
-      scalaVersion.value.on(3)(sourceDirectory.value / "main" / "scala-2.13+")
+    Compile / unmanagedSourceDirectories ++= scalaVersion.value.on(2, 13)(sources(Compile).value / "scala-2.13+"),
+    Compile / unmanagedSourceDirectories ++= scalaVersion.value.on(3)(sources(Compile).value / "scala-2.13+"),
+    Compile / unmanagedSourceDirectories ++= platformSources(Compile).value,
+    Test / unmanagedSourceDirectories    ++= platformSources(Test).value
   )
+
+  /** The directory that holds the source folders of `config` (e.g. `src/main`).
+    *
+    * For a cross-project this is the shared `src/<config>` inside the cross-project's base directory, not the one
+    * inside the platform directory (`.jvm/src/<config>`). For any other project it is `src/<config>` inside the
+    * project's base directory.
+    */
+  private def sources(config: Configuration) = Def.setting {
+    crossProjectBaseDirectory.?.value match {
+      case Some(value) => value / "src" / Defaults.nameForSrc(config.name)
+      case None        => sourceDirectory.value / Defaults.nameForSrc(config.name)
+    }
+  }
+
+  /** The platform-specific source directory of `config` (e.g. `src/main/scala-jvm`, `src/test/scala-native`).
+    *
+    * Only returns a directory for cross-projects with `packageIsModule := true`. For any other project it returns
+    * `None`.
+    */
+  private def platformSources(config: Configuration) = Def.setting {
+    crossProjectPlatform.?.value match {
+      case Some(platform) if packageIsModule.value => Some(sources(config).value / s"scala-${platform.identifier}")
+      case _                                       => None
+    }
+  }
 
 }
